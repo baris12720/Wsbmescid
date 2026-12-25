@@ -2,7 +2,9 @@ name: APK üret
 
 on:
 push:
-branches: [main, master]
+branches:
+- main
+- master
 workflow_dispatch:
 
 permissions:
@@ -29,7 +31,6 @@ steps:
 
   - name: Proje klasörünü kontrol et
     run: |
-      echo "Proje ana dizini:"
       pwd
       ls -la
 
@@ -40,12 +41,11 @@ steps:
     run: |
       APK_PATH=$(find . -type f -path '*/build/outputs/apk/release/*.apk' | head -n 1)
       if [ -z "$APK_PATH" ]; then
-        echo "HATA: APK dosyası bulunamadı!"
+        echo "HATA: APK bulunamadı!"
         find . -type f -name "*.apk"
         exit 1
       fi
       cp "$APK_PATH" mescid-tv.apk
-      echo "APK hazır: $APK_PATH"
 
   - name: APK'yı indirilebilir yap
     uses: actions/upload-artifact@v4
@@ -65,6 +65,6 @@ steps:
     with:
       tag_name: latest
       name: "Mescid TV - son sürüm"
-      body: "En son derlenen APK. Fire TV'de Downloader ile mescid-tv.apk dosyasını indirin."
+      body: "En son derlenen APK."
       files: mescid-tv.apk
       make_latest: true

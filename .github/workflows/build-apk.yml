@@ -1,0 +1,104 @@
+name: APK üret
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.4 kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: ZIP dosyasını bul ve aç
+        shell: bash
+        run: |
+          set -e
+
+          # Yalnızca proje zip'ini ara (APK indirme zip'leri gibi başka zip'ler karışmasın)
+          mapfile -t ZIPS < <(find "$GITHUB_WORKSPACE" -type f -iname 'wsb-hamburg-mescid-tv*.zip' -not -path '*/.git/*')
+
+          if [ "${#ZIPS[@]}" -eq 0 ]; then
+            echo "::error::Depoda wsb-hamburg-mescid-tv*.zip dosyası bulunamadı. Proje zip'ini depoya yükleyin."
+            exit 1
+          fi
+
+          if [ "${#ZIPS[@]}" -gt 1 ]; then
+            echo "::error::Depoda birden fazla proje zip'i var, hangisinin kullanılacağı belli değil. Eskilerini silin, tek zip kalsın:"
+            printf '%s\n' "${ZIPS[@]}"
+            exit 1
+          fi
+
+          ZIP_FILE="${ZIPS[0]}"
+          echo "Kullanılan ZIP: $ZIP_FILE ($(du -h "$ZIP_FILE" | cut -f1))"
+
+          SOURCE_DIR="$RUNNER_TEMP/wsb-source"
+          rm -rf "$SOURCE_DIR"
+          mkdir -p "$SOURCE_DIR"
+          unzip -oq "$ZIP_FILE" -d "$SOURCE_DIR"
+
+          PROJECT_DIR=$(find "$SOURCE_DIR" -type f -path '*/android-tv-project/settings.gradle.kts' -print -quit | sed 's#/settings.gradle.kts$##')
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::ZIP içinde android-tv-project/settings.gradle.kts bulunamadı."
+            exit 1
+          fi
+
+          echo "Android proje klasörü: $PROJECT_DIR"
+          echo "ANDROID_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: APK derle
+        shell: bash
+        run: |
+          set -e
+          cd "$ANDROID_PROJECT_DIR"
+          gradle --no-daemon assembleRelease \
+            -PappVersionCode=${{ github.run_number }}
+
+      - name: APK dosyasını hazırla
+        shell: bash
+        run: |
+          set -e
+          cp "$ANDROID_PROJECT_DIR/app/build/outputs/apk/release/app-release.apk" \
+            "$GITHUB_WORKSPACE/mescid-tv.apk"
+
+      - name: APK dosyasını indirilebilir yap
+        uses: actions/upload-artifact@v4
+        with:
+          name: mescid-tv-apk
+          path: mescid-tv.apk
+          if-no-files-found: error
+
+      - name: Son sürüm etiketini güncelle
+        shell: bash
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git tag -f latest
+          git push -f origin latest
+
+      - name: APK'yı GitHub Releases sayfasına yükle
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Mescid TV - son sürüm"
+          body: "En son derlenen Mescid TV APK dosyası."
+          files: mescid-tv.apk
+          make_latest: true
